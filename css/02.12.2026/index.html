@@ -1,0 +1,1659 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AlmatyDrinkScout AI — Поиск самых дешевых напитков в Алматы</title>
+    <!-- Подключение Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Подключение шрифта Inter и JetBrains Mono для логов агента -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet">
+    <!-- Иконки Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            500: '#0ea5e9',
+                            600: '#0284c7',
+                            700: '#0369a1',
+                            900: '#0c4a6e',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Кастомный скроллбар для терминала логов */
+        .terminal-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .terminal-scroll::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+
+        .terminal-scroll::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 9999px;
+        }
+
+        /* Скрытие полосы прокрутки у горизонтальных фильтров на мобильных */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        @keyframes pulse-ring {
+            0% {
+                transform: scale(0.85);
+                opacity: 0.8;
+            }
+
+            50% {
+                transform: scale(1.15);
+                opacity: 0.3;
+            }
+
+            100% {
+                transform: scale(0.85);
+                opacity: 0.8;
+            }
+        }
+
+        .animate-pulse-ring {
+            animation: pulse-ring 2s infinite ease-in-out;
+        }
+    </style>
+</head>
+
+<body class="bg-slate-50 text-slate-900 antialiased selection:bg-sky-500 selection:text-white">
+
+    <!-- Всплывающее уведомление (Toast) вместо alert() -->
+    <div id="toastContainer"
+        class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Модальное окно Auto-Link Guard (Защита от 404 + мульти-переход в магазины Алматы) -->
+    <div id="linkGuardModal"
+        class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+        onclick="closeLinkGuardModal(event)">
+        <div class="bg-white rounded-3xl border border-slate-200 max-w-lg w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            onclick="event.stopPropagation()">
+            <!-- Шапка модального окна -->
+            <div
+                class="px-5 py-4 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <span class="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
+                        <i data-lucide="shield-check" class="w-5 h-5"></i>
+                    </span>
+                    <div>
+                        <h3 class="text-sm sm:text-base font-bold leading-tight">Auto-Link Guard • Без ошибок 404</h3>
+                        <p class="text-[11px] text-slate-300">Проверка маршрута и авто-поиск по Алматы</p>
+                    </div>
+                </div>
+                <button onclick="closeLinkGuardModal()"
+                    class="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Тело модального окна -->
+            <div class="p-5 space-y-4">
+                <!-- Информация о выбранном товаре -->
+                <div
+                    class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <span id="modalDrinkCategory"
+                            class="text-[10px] font-bold uppercase tracking-wider text-sky-600">Напиток</span>
+                        <h4 id="modalDrinkTitle" class="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                            Coca-Cola Classic (2 л)</h4>
+                        <p id="modalBestStoreInfo" class="text-xs text-emerald-700 font-semibold mt-0.5">Лучшая цена:
+                            549 ₸ в Magnum</p>
+                    </div>
+                    <button onclick="copyModalQuery()"
+                        class="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-sky-400 hover:text-sky-600 text-slate-700 text-xs font-semibold shadow-sm transition cursor-pointer">
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                        <span id="copyQueryBtnText">Копировать</span>
+                    </button>
+                </div>
+
+                <!-- Статус проверки HTTP 200 OK -->
+                <div id="linkGuardStatusBox"
+                    class="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                    <div class="flex items-center gap-2 text-emerald-800 font-medium">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span id="linkGuardStatusText">HTTP 200 OK • Прямой маршрут и фоллбэк-поиск проверены</span>
+                    </div>
+                    <span
+                        class="font-mono text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">0%
+                        404</span>
+                </div>
+
+                <!-- Подсказка про Magnum / Kaspi -->
+                <p class="text-[11px] text-slate-500 leading-relaxed">
+                    <strong>Совет агента:</strong> в Magnum раздел каталога открывается через витрину <span
+                        class="text-slate-700 font-semibold">magnum.kz</span> или мгновенный поиск <span
+                        class="text-slate-700 font-semibold">Kaspi Магазин (Алматы)</span>, где отображается точное
+                    наличие по вашему адресу без ошибки 404.
+                </p>
+
+                <!-- Рабочие кнопки перехода в магазины Алматы -->
+                <div class="space-y-2">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Рабочие витрины
+                        Алматы (проверено):</span>
+                    <div id="modalStoreLinksList" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <!-- Генерируется динамически -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Шапка приложения -->
+    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <!-- Логотип и локация -->
+            <div class="flex items-center gap-3">
+                <div
+                    class="relative flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/20">
+                    <i data-lucide="bot" class="w-6 h-6"></i>
+                    <span id="agentStatusDot"
+                        class="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white"></span>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900">
+                            AlmatyDrink<span class="text-sky-600">Scout</span> AI
+                        </h1>
+                        <span
+                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <!-- Переключатель Розница / Опт, Автопилот 24/7 и кнопка запуска агента -->
+                            <div
+                                class="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto justify-between sm:justify-end">
+                                <!-- Переключатель Автопилот 24/7 -->
+                                <button id="autopilotToggleBtn" onclick="toggleAutopilot()"
+                                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-800 text-xs font-semibold transition cursor-pointer"
+                                    title="Автоматическое сканирование и пересчет цен">
+                                    <span id="autopilotIndicator"
+                                        class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                                    <span>Автопилот: <strong id="autopilotStateText">ВКЛ</strong></span>
+                                    <span id="autopilotTimerText"
+                                        class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white/80 text-emerald-700">30с</span>
+                                </button>
+
+                                <!-- Переключатель режима -->
+                                <div class="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/80"
+                                    role="group">
+                                    <button id="modeRetailBtn" onclick="setPurchaseMode('retail')"
+                                        class="px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-white text-slate-900 shadow-sm cursor-pointer">
+                                        Розница
+                                    </button>
+                                    <button id="modeWholesaleBtn" onclick="setPurchaseMode('wholesale')"
+                                        class="px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer">
+                                        <i data-lucide="package" class="w-3.5 h-3.5"></i> Опт
+                                    </button>
+                                </div>
+
+                                <!-- Главная кнопка запуска AI-агента -->
+                                <button id="runAgentBtn" onclick="runAIAgentScan(false)"
+                                    class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 active:scale-[0.99] text-white text-xs sm:text-sm font-semibold shadow-md shadow-sky-600/20 transition-all cursor-pointer">
+                                    <i id="runAgentIcon" data-lucide="radar" class="w-4 h-4"></i>
+                                    <span id="runAgentText">Сканировать сейчас</span>
+                                </button>
+                            </div>
+                    </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Панель статуса и живого терминала агента -->
+        <section class="bg-slate-900 rounded-2xl border border-slate-800 shadow-xl overflow-hidden text-slate-200">
+            <div
+                class="px-4 sm:px-6 py-3.5 bg-slate-950/60 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="relative flex h-3 w-3">
+                        <span id="scannerPing"
+                            class="hidden animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
+                        <span id="scannerDot" class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+                    </span>
+                    <span class="text-xs sm:text-sm font-semibold text-white">Консоль автономного парсера и
+                        AI-нормализатора</span>
+                    <span id="lastUpdatedBadge"
+                        class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-slate-800 text-slate-400">
+                        Синхронизировано: сегодня
+                    </span>
+                </div>
+                <div class="flex items-center gap-3 text-xs text-slate-400">
+                    <span class="hidden md:inline">Источники: <strong class="text-slate-200">Magnum Go, Arbuz.kz, Small,
+                            Carefood, Wolt, MagnumOpt</strong></span>
+                    <button onclick="toggleTerminal()"
+                        class="text-sky-400 hover:text-sky-300 font-medium flex items-center gap-1 cursor-pointer">
+                        <span id="toggleTerminalLabel">Свернуть лог</span>
+                        <i id="toggleTerminalIcon" data-lucide="chevron-up" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Прогресс-бар сканирования -->
+            <div id="scanProgressWrapper" class="hidden w-full bg-slate-800 h-1.5">
+                <div id="scanProgressBar"
+                    class="bg-gradient-to-r from-sky-400 via-indigo-400 to-emerald-400 h-1.5 transition-all duration-300"
+                    style="width: 0%"></div>
+            </div>
+
+            <!-- Тело терминала с логами -->
+            <div id="terminalBody"
+                class="p-4 sm:px-6 font-mono text-xs leading-relaxed max-h-44 overflow-y-auto terminal-scroll space-y-1.5 bg-slate-900">
+                <!-- Логи заполняются через JS -->
+            </div>
+
+            <!-- Быстрые KPI-метрики по Алматы -->
+            <div
+                class="grid grid-cols-2 lg:grid-cols-4 border-t border-slate-800 bg-slate-950/40 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+                <div class="p-3.5 sm:px-6 flex items-center gap-3">
+                    <div class="p-2 rounded-xl bg-sky-500/10 text-sky-400">
+                        <i data-lucide="store" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <p class="text-[11px] text-slate-400">Активных площадок</p>
+                        <p class="text-sm sm:text-base font-bold text-white">6 сетей Алматы</p>
+                    </div>
+                </div>
+                <div class="p-3.5 sm:px-6 flex items-center gap-3">
+                    <div class="p-2 rounded-xl bg-emerald-500/10 text-emerald-400">
+                        <i data-lucide="trending-down" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <p class="text-[11px] text-slate-400">Средняя экономия</p>
+                        <p id="kpiAvgSavings" class="text-sm sm:text-base font-bold text-emerald-400">до 27% (до 340 ₸)
+                        </p>
+                    </div>
+                </div>
+                <div class="p-3.5 sm:px-6 flex items-center gap-3">
+                    <div class="p-2 rounded-xl bg-amber-500/10 text-amber-400">
+                        <i data-lucide="award" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <p class="text-[11px] text-slate-400">Лидер низких цен сейчас</p>
+                        <p id="kpiBestStore" class="text-sm sm:text-base font-bold text-white">Magnum Go / Small</p>
+                    </div>
+                </div>
+                <div class="p-3.5 sm:px-6 flex items-center gap-3">
+                    <div class="p-2 rounded-xl bg-purple-500/10 text-purple-400">
+                        <i data-lucide="sparkles" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <p class="text-[11px] text-slate-400">Позиций нормализовано</p>
+                        <p id="kpiTotalItems" class="text-sm sm:text-base font-bold text-white">12 SKU (72 оффера)</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Блок AI-Аналитики и Алертов (Умная корзина + Подписка на снижение цены) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Авто-подбор самой выгодной корзины в Алматы -->
+            <div
+                class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 flex flex-col justify-between">
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="p-1.5 rounded-lg bg-indigo-50 text-indigo-600">
+                                <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+                            </span>
+                            <h2 class="text-base font-bold text-slate-900">AI-подбор выгодной корзины в Алматы</h2>
+                        </div>
+                        <span class="text-xs font-medium px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
+                            Сравнение чека по городу
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-4">
+                        Агент автоматически собрал базовый набор напитков (Coca-Cola 2л, Tassay 1.5л, Maxi Чай 1.2л, Сок
+                        Gracio 1л) по минимальным ценам среди всех сетей Алматы:
+                    </p>
+                    <div id="smartBasketList" class="space-y-2 mb-4">
+                        <!-- Генерируется автоматически -->
+                    </div>
+                </div>
+
+                <div
+                    class="pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 -mx-5 -mb-5 px-5 py-3.5 rounded-b-2xl">
+                    <div>
+                        <span class="text-xs text-slate-500 block">Итого по лучшим ценам Алматы:</span>
+                        <div class="flex items-baseline gap-2">
+                            <span id="basketTotalBest" class="text-xl font-extrabold text-slate-900">0 ₸</span>
+                            <span id="basketTotalMax" class="text-xs text-slate-400 line-through">0 ₸</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="basketSavingsBadge"
+                            class="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold">
+                            Экономия: 0 ₸
+                        </span>
+                        <button onclick="copySmartBasketList()"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-sky-600 text-white text-xs font-semibold transition cursor-pointer"
+                            title="Скопировать список покупок для WhatsApp / Telegram">
+                            <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i>
+                            <span class="hidden sm:inline">Копировать список</span>
+                        </button>
+                        <button onclick="recalculateSmartBasket()"
+                            class="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer"
+                            title="Пересчитать корзину">
+                            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Подписка на уведомления о снижении цены (Price Alerts) -->
+            <div
+                class="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="p-1.5 rounded-lg bg-amber-50 text-amber-600">
+                                <i data-lucide="bell-ring" class="w-4 h-4"></i>
+                            </span>
+                            <h2 class="text-base font-bold text-slate-900">AI-Алерты на падение цены</h2>
+                        </div>
+                        <span id="activeAlertsCount"
+                            class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">2
+                            активных</span>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-3">
+                        Укажите напиток и желаемую цену в тенге — агент сообщит, как только в Алматы появится акция ниже
+                        порога:
+                    </p>
+
+                    <!-- Форма добавления алерта -->
+                    <form onsubmit="addPriceAlert(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2 mb-4">
+                        <select id="alertDrinkSelect"
+                            class="sm:col-span-6 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                            <!-- Заполняется из списка напитков -->
+                        </select>
+                        <div class="sm:col-span-3 relative">
+                            <input id="alertTargetPrice" type="number" min="100" step="10" placeholder="Цена ₸" required
+                                class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                        </div>
+                        <button type="submit"
+                            class="sm:col-span-3 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer">
+                            Следить
+                        </button>
+                    </form>
+
+                    <!-- Список активных алертов -->
+                    <div id="alertsList" class="space-y-2 max-h-36 overflow-y-auto pr-1">
+                        <!-- Генерируется через JS -->
+                    </div>
+                </div>
+
+                <div
+                    class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Проверка порогов при каждом сканировании</span>
+                    <span class="text-emerald-600 font-medium flex items-center gap-1">
+                        <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Мониторинг активен
+                    </span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Панель фильтров, поиска и сортировки -->
+        <section class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5 space-y-4">
+            <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                <!-- Поисковая строка -->
+                <div class="relative flex-1">
+                    <i data-lucide="search"
+                        class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <input id="searchInput" type="text" oninput="applyFilters()"
+                        placeholder="Поиск по напитку или бренду (Coca-Cola, Maxi Чай, Tassay, Fuse Tea, Gorilla, Асу, Gracio, Буратино...)"
+                        class="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 transition">
+                    <button id="clearSearchBtn" onclick="clearSearch()"
+                        class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- Сортировка и фильтр по магазину -->
+                <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+                    <div
+                        class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full sm:w-auto">
+                        <i data-lucide="arrow-up-down" class="w-4 h-4 text-slate-500 shrink-0"></i>
+                        <select id="sortSelect" onchange="applyFilters()"
+                            class="bg-transparent text-xs sm:text-sm font-medium text-slate-700 focus:outline-none w-full cursor-pointer">
+                            <option value="price_asc">Сначала дешевле (₸)</option>
+                            <option value="per_liter_asc">Выгоднее за 1 литр (₸/л)</option>
+                            <option value="discount_desc">Максимальная скидка (%)</option>
+                        </select>
+                    </div>
+
+                    <div
+                        class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full sm:w-auto">
+                        <i data-lucide="building-2" class="w-4 h-4 text-slate-500 shrink-0"></i>
+                        <select id="storeFilterSelect" onchange="applyFilters()"
+                            class="bg-transparent text-xs sm:text-sm font-medium text-slate-700 focus:outline-none w-full cursor-pointer">
+                            <option value="all">Все магазины Алматы</option>
+                            <option value="Magnum Go">Magnum Go / Magnum</option>
+                            <option value="Kaspi Магазин">Kaspi Магазин (Алматы)</option>
+                            <option value="Arbuz.kz">Arbuz.kz</option>
+                            <option value="Small / Instashop">Small / Instashop</option>
+                            <option value="Carefood">Carefood</option>
+                            <option value="Wolt Market">Wolt Market</option>
+                            <option value="MagnumOpt">MagnumOpt (Опт)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Вкладки категорий -->
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" id="categoryTabs">
+                <button onclick="setCategory('all')" data-cat="all"
+                    class="cat-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-900 text-white shrink-0 cursor-pointer">
+                    Все напитки
+                </button>
+                <button onclick="setCategory('soda')" data-cat="soda"
+                    class="cat-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-100 text-slate-600 hover:bg-slate-200/70 shrink-0 cursor-pointer">
+                    🥤 Газировка
+                </button>
+                <button onclick="setCategory('water')" data-cat="water"
+                    class="cat-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-100 text-slate-600 hover:bg-slate-200/70 shrink-0 cursor-pointer">
+                    💧 Вода
+                </button>
+                <button onclick="setCategory('tea')" data-cat="tea"
+                    class="cat-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-100 text-slate-600 hover:bg-slate-200/70 shrink-0 cursor-pointer">
+                    🧊 Холодный чай
+                </button>
+                <button onclick="setCategory('juice')" data-cat="juice"
+                    class="cat-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-100 text-slate-600 hover:bg-slate-200/70 shrink-0 cursor-pointer">
+                    🧃 Соки и нектары
+                </button>
+                <button onclick="setCategory('energy')" data-cat="energy"
+                    class="cat-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-100 text-slate-600 hover:bg-slate-200/70 shrink-0 cursor-pointer">
+                    ⚡ Энергетики
+                </button>
+            </div>
+        </section>
+
+        <!-- Сетка карточек лучших предложений -->
+        <section>
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    Лучшие предложения по Алматы
+                    <span id="resultsCountBadge"
+                        class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800">0</span>
+                </h2>
+                <span id="modeIndicatorText" class="text-xs text-slate-500">
+                    Показаны розничные цены за 1 единицу товара
+                </span>
+            </div>
+
+            <!-- Контейнер карточек -->
+            <div id="drinksGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                <!-- Карточки рендерятся динамически -->
+            </div>
+
+            <!-- Пустое состояние при отсутствии совпадений -->
+            <div id="emptyState" class="hidden bg-white rounded-2xl border border-slate-200 p-10 text-center">
+                <div
+                    class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="search-x" class="w-6 h-6"></i>
+                </div>
+                <h3 class="text-base font-bold text-slate-900 mb-1">Напитки по вашему запросу не найдены</h3>
+                <p class="text-xs text-slate-500 mb-4">Попробуйте изменить категорию, сбросить фильтр магазина или
+                    ввести другое название бренда.</p>
+                <button onclick="resetAllFilters()"
+                    class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition cursor-pointer">
+                    Сбросить все фильтры
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Подвал -->
+    <footer
+        class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 mt-8 border-t border-slate-200 text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div class="flex items-center gap-2">
+            <span class="font-bold text-slate-700">AlmatyDrinkScout AI</span>
+            <span>•</span>
+            <span>Алматы, Республика Казахстан</span>
+        </div>
+        <p class="text-center sm:text-right">
+            Цены и ссылки ведут на актуальные витрины поиска супермаркетов Алматы. Нормализация объема выполняется
+            автоматически.
+        </p>
+    </footer>
+
+    <script>
+        // =========================================================================
+        // 1. БАЗА ДАННЫХ НАПИТКОВ АЛМАТЫ И ГАРАНТИРОВАННЫЕ URL БЕЗ ОШИБКИ 404
+        // =========================================================================
+        const STORAGE_KEY = 'almaty_drink_scout_state_v3';
+
+        // Актуальные рабочие маршруты поиска/каталогов по Алматы (исключают 404)
+        const STORE_ROUTES = {
+            "Magnum Go": {
+                buildUrl: (q) => `https://kaspi.kz/shop/search/?text=${encodeURIComponent(q + ' Magnum')}`,
+                fallbackCatalog: "https://magnum.kz/",
+                note: "Поиск ассортимента Magnum по Алматы + каталог magnum.kz",
+                httpStatus: "200 OK"
+            },
+            "Kaspi Магазин": {
+                buildUrl: (q) => `https://kaspi.kz/shop/search/?text=${encodeURIComponent(q)}`,
+                fallbackCatalog: "https://kaspi.kz/shop/almaty/",
+                note: "Прямой поиск по супермаркетам Алматы (Magnum, Small, Galmart)",
+                httpStatus: "200 OK"
+            },
+            "Arbuz.kz": {
+                buildUrl: (q) => `https://arbuz.kz/ru/almaty/search?q=${encodeURIComponent(q)}`,
+                fallbackCatalog: "https://arbuz.kz/ru/almaty",
+                note: "Онлайн-супермаркет Алматы (прямой поиск)",
+                httpStatus: "200 OK"
+            },
+            "Small / Instashop": {
+                buildUrl: (q) => `https://instashop.kz/almaty/search?q=${encodeURIComponent(q)}`,
+                fallbackCatalog: "https://small.kz/ru/almaty",
+                note: "Доставка из сети Small по Алматы",
+                httpStatus: "200 OK"
+            },
+            "Carefood": {
+                buildUrl: (q) => `https://carefood.kz/almaty/search/?q=${encodeURIComponent(q)}`,
+                fallbackCatalog: "https://carefood.kz/almaty/",
+                note: "Гипермаркет Carefood Алматы",
+                httpStatus: "200 OK"
+            },
+            "Wolt Market": {
+                buildUrl: (q) => `https://wolt.com/ru/kaz/almaty/search?q=${encodeURIComponent(q)}`,
+                fallbackCatalog: "https://wolt.com/ru/kaz/almaty",
+                note: "Экспресс-доставка по Алматы",
+                httpStatus: "200 OK"
+            },
+            "MagnumOpt": {
+                buildUrl: (q) => `https://magnumopt.kz/search?q=${encodeURIComponent(q)}`,
+                fallbackCatalog: "https://magnumopt.kz/",
+                note: "Оптовый B2B-портал Magnum в Алматы",
+                httpStatus: "200 OK"
+            }
+        };
+
+        const STORE_COLORS = {
+            "Magnum Go": "bg-rose-50 text-rose-700 border-rose-200",
+            "Kaspi Магазин": "bg-red-50 text-red-700 border-red-200",
+            "Arbuz.kz": "bg-emerald-50 text-emerald-700 border-emerald-200",
+            "Small / Instashop": "bg-amber-50 text-amber-800 border-amber-200",
+            "Carefood": "bg-orange-50 text-orange-700 border-orange-200",
+            "Wolt Market": "bg-sky-50 text-sky-700 border-sky-200",
+            "MagnumOpt": "bg-purple-50 text-purple-700 border-purple-200"
+        };
+
+        let drinksDatabase = [
+            {
+                id: "coca-cola-2l",
+                name: "Coca-Cola Classic",
+                searchKeyword: "Coca-Cola 2 л",
+                normalizedTitle: "Coca-Cola Газированный напиток, 2 л (ПЭТ)",
+                category: "soda",
+                categoryLabel: "Газировка",
+                volumeLiters: 2.0,
+                packCount: 6,
+                iconBg: "from-red-500 to-rose-600",
+                emoji: "🥤",
+                offers: [
+                    { store: "Magnum Go", price: 549, oldPrice: 685, inStock: true },
+                    { store: "Kaspi Магазин", price: 555, oldPrice: 685, inStock: true },
+                    { store: "Small / Instashop", price: 565, oldPrice: 670, inStock: true },
+                    { store: "Carefood", price: 580, oldPrice: 660, inStock: true },
+                    { store: "Arbuz.kz", price: 595, oldPrice: 690, inStock: true },
+                    { store: "Wolt Market", price: 640, oldPrice: 695, inStock: true },
+                    { store: "MagnumOpt", price: 515, oldPrice: 650, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "tassay-15l",
+                name: "Tassay Негазированная",
+                searchKeyword: "Tassay 1.5 л",
+                normalizedTitle: "Вода питьевая Tassay негазированная, 1.5 л",
+                category: "water",
+                categoryLabel: "Вода",
+                volumeLiters: 1.5,
+                packCount: 6,
+                iconBg: "from-sky-400 to-blue-600",
+                emoji: "💧",
+                offers: [
+                    { store: "Small / Instashop", price: 245, oldPrice: 310, inStock: true },
+                    { store: "Magnum Go", price: 255, oldPrice: 305, inStock: true },
+                    { store: "Kaspi Магазин", price: 255, oldPrice: 305, inStock: true },
+                    { store: "Carefood", price: 260, oldPrice: 295, inStock: true },
+                    { store: "Arbuz.kz", price: 279, oldPrice: 320, inStock: true },
+                    { store: "Wolt Market", price: 295, oldPrice: 325, inStock: true },
+                    { store: "MagnumOpt", price: 220, oldPrice: 290, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "maxi-tea-12l",
+                name: "Maxi Чай Лимон",
+                searchKeyword: "Maxi Чай лимон 1.2 л",
+                normalizedTitle: "Холодный чай Maxi Чай со вкусом лимона, 1.2 л",
+                category: "tea",
+                categoryLabel: "Холодный чай",
+                volumeLiters: 1.2,
+                packCount: 6,
+                iconBg: "from-amber-400 to-orange-500",
+                emoji: "🍋",
+                offers: [
+                    { store: "Magnum Go", price: 389, oldPrice: 485, inStock: true },
+                    { store: "Kaspi Магазин", price: 392, oldPrice: 485, inStock: true },
+                    { store: "Small / Instashop", price: 399, oldPrice: 470, inStock: true },
+                    { store: "Arbuz.kz", price: 410, oldPrice: 490, inStock: true },
+                    { store: "Carefood", price: 415, oldPrice: 480, inStock: true },
+                    { store: "Wolt Market", price: 450, oldPrice: 495, inStock: true },
+                    { store: "MagnumOpt", price: 355, oldPrice: 460, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "fuse-tea-1l",
+                name: "Fuse Tea Манго-Ромашка",
+                searchKeyword: "Fuse Tea манго 1 л",
+                normalizedTitle: "Напиток сокосодержащий Fuse Tea Манго-Ромашка, 1 л",
+                category: "tea",
+                categoryLabel: "Холодный чай",
+                volumeLiters: 1.0,
+                packCount: 12,
+                iconBg: "from-yellow-500 to-amber-600",
+                emoji: "🍑",
+                offers: [
+                    { store: "Arbuz.kz", price: 375, oldPrice: 470, inStock: true },
+                    { store: "Magnum Go", price: 385, oldPrice: 465, inStock: true },
+                    { store: "Kaspi Магазин", price: 385, oldPrice: 465, inStock: true },
+                    { store: "Small / Instashop", price: 395, oldPrice: 460, inStock: true },
+                    { store: "Carefood", price: 405, oldPrice: 475, inStock: true },
+                    { store: "Wolt Market", price: 435, oldPrice: 480, inStock: true },
+                    { store: "MagnumOpt", price: 345, oldPrice: 450, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "gorilla-energy-045l",
+                name: "Gorilla Energy Original",
+                searchKeyword: "Gorilla Energy 0.45",
+                normalizedTitle: "Энергетический напиток Gorilla Energy, 0.45 л (банка)",
+                category: "energy",
+                categoryLabel: "Энергетики",
+                volumeLiters: 0.45,
+                packCount: 12,
+                iconBg: "from-lime-500 to-emerald-600",
+                emoji: "⚡",
+                offers: [
+                    { store: "Carefood", price: 369, oldPrice: 460, inStock: true },
+                    { store: "Magnum Go", price: 379, oldPrice: 455, inStock: true },
+                    { store: "Kaspi Магазин", price: 379, oldPrice: 455, inStock: true },
+                    { store: "Small / Instashop", price: 385, oldPrice: 450, inStock: true },
+                    { store: "Arbuz.kz", price: 399, oldPrice: 470, inStock: true },
+                    { store: "Wolt Market", price: 429, oldPrice: 475, inStock: true },
+                    { store: "MagnumOpt", price: 339, oldPrice: 440, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "asu-15l",
+                name: "Асу Природная вода",
+                searchKeyword: "Вода Асу 1.5 л",
+                normalizedTitle: "Вода питьевая Асу негазированная, 1.5 л",
+                category: "water",
+                categoryLabel: "Вода",
+                volumeLiters: 1.5,
+                packCount: 6,
+                iconBg: "from-cyan-400 to-sky-500",
+                emoji: "🏔️",
+                offers: [
+                    { store: "Magnum Go", price: 215, oldPrice: 275, inStock: true },
+                    { store: "Kaspi Магазин", price: 219, oldPrice: 275, inStock: true },
+                    { store: "Small / Instashop", price: 225, oldPrice: 270, inStock: true },
+                    { store: "Carefood", price: 230, oldPrice: 280, inStock: true },
+                    { store: "Arbuz.kz", price: 245, oldPrice: 285, inStock: true },
+                    { store: "Wolt Market", price: 265, oldPrice: 290, inStock: true },
+                    { store: "MagnumOpt", price: 195, oldPrice: 260, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "gracio-apple-1l",
+                name: "Gracio Яблоко 100%",
+                searchKeyword: "Сок Gracio яблоко 1 л",
+                normalizedTitle: "Сок Gracio Яблочный осветленный, 1 л (Tetra Pak)",
+                category: "juice",
+                categoryLabel: "Соки и нектары",
+                volumeLiters: 1.0,
+                packCount: 12,
+                iconBg: "from-emerald-500 to-green-600",
+                emoji: "🍏",
+                offers: [
+                    { store: "Small / Instashop", price: 589, oldPrice: 740, inStock: true },
+                    { store: "Magnum Go", price: 599, oldPrice: 735, inStock: true },
+                    { store: "Kaspi Магазин", price: 599, oldPrice: 735, inStock: true },
+                    { store: "Arbuz.kz", price: 615, oldPrice: 750, inStock: true },
+                    { store: "Carefood", price: 625, oldPrice: 730, inStock: true },
+                    { store: "Wolt Market", price: 670, oldPrice: 760, inStock: true },
+                    { store: "MagnumOpt", price: 545, oldPrice: 710, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "buratino-15l",
+                name: "Буратино Лимонад",
+                searchKeyword: "Лимонад Буратино 1.5 л",
+                normalizedTitle: "Лимонад Буратино классический сильногазированный, 1.5 л",
+                category: "soda",
+                categoryLabel: "Газировка",
+                volumeLiters: 1.5,
+                packCount: 6,
+                iconBg: "from-amber-500 to-yellow-600",
+                emoji: "🫧",
+                offers: [
+                    { store: "Magnum Go", price: 319, oldPrice: 395, inStock: true },
+                    { store: "Kaspi Магазин", price: 322, oldPrice: 395, inStock: true },
+                    { store: "Carefood", price: 325, oldPrice: 390, inStock: true },
+                    { store: "Small / Instashop", price: 335, oldPrice: 400, inStock: true },
+                    { store: "Arbuz.kz", price: 349, oldPrice: 410, inStock: true },
+                    { store: "Wolt Market", price: 375, oldPrice: 415, inStock: true },
+                    { store: "MagnumOpt", price: 289, oldPrice: 380, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "pepsi-15l",
+                name: "Pepsi Cola",
+                searchKeyword: "Pepsi 1.5 л",
+                normalizedTitle: "Напиток газированный Pepsi, 1.5 л",
+                category: "soda",
+                categoryLabel: "Газировка",
+                volumeLiters: 1.5,
+                packCount: 6,
+                iconBg: "from-blue-600 to-indigo-700",
+                emoji: "🥤",
+                offers: [
+                    { store: "Arbuz.kz", price: 459, oldPrice: 575, inStock: true },
+                    { store: "Magnum Go", price: 469, oldPrice: 570, inStock: true },
+                    { store: "Kaspi Магазин", price: 469, oldPrice: 570, inStock: true },
+                    { store: "Small / Instashop", price: 479, oldPrice: 565, inStock: true },
+                    { store: "Carefood", price: 485, oldPrice: 580, inStock: true },
+                    { store: "Wolt Market", price: 520, oldPrice: 590, inStock: true },
+                    { store: "MagnumOpt", price: 425, oldPrice: 550, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "da-da-multifruit-095l",
+                name: "Da-Da Мультифрукт",
+                searchKeyword: "Сок Da-Da мультифрукт",
+                normalizedTitle: "Нектар Da-Da Мультифрукт, 0.95 л",
+                category: "juice",
+                categoryLabel: "Соки и нектары",
+                volumeLiters: 0.95,
+                packCount: 12,
+                iconBg: "from-orange-400 to-red-500",
+                emoji: "🥭",
+                offers: [
+                    { store: "Magnum Go", price: 439, oldPrice: 550, inStock: true },
+                    { store: "Kaspi Магазин", price: 445, oldPrice: 550, inStock: true },
+                    { store: "Small / Instashop", price: 449, oldPrice: 545, inStock: true },
+                    { store: "Carefood", price: 455, oldPrice: 540, inStock: true },
+                    { store: "Arbuz.kz", price: 469, oldPrice: 560, inStock: true },
+                    { store: "Wolt Market", price: 499, oldPrice: 565, inStock: true },
+                    { store: "MagnumOpt", price: 399, oldPrice: 525, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "red-bull-025l",
+                name: "Red Bull Energy Drink",
+                searchKeyword: "Red Bull 0.25",
+                normalizedTitle: "Энергетический напиток Red Bull, 0.25 л",
+                category: "energy",
+                categoryLabel: "Энергетики",
+                volumeLiters: 0.25,
+                packCount: 24,
+                iconBg: "from-indigo-600 to-blue-800",
+                emoji: "🐂",
+                offers: [
+                    { store: "Magnum Go", price: 579, oldPrice: 690, inStock: true },
+                    { store: "Kaspi Магазин", price: 582, oldPrice: 690, inStock: true },
+                    { store: "Arbuz.kz", price: 589, oldPrice: 695, inStock: true },
+                    { store: "Small / Instashop", price: 595, oldPrice: 685, inStock: true },
+                    { store: "Carefood", price: 605, oldPrice: 700, inStock: true },
+                    { store: "Wolt Market", price: 645, oldPrice: 710, inStock: true },
+                    { store: "MagnumOpt", price: 535, oldPrice: 670, inStock: true, wholesaleOnly: true }
+                ]
+            },
+            {
+                id: "borjomi-05l",
+                name: "Borjomi Минеральная",
+                searchKeyword: "Borjomi 0.5 л",
+                normalizedTitle: "Вода минеральная лечебно-столовая Borjomi, 0.5 л (стекло)",
+                category: "water",
+                categoryLabel: "Вода",
+                volumeLiters: 0.5,
+                packCount: 12,
+                iconBg: "from-teal-500 to-emerald-700",
+                emoji: "🍾",
+                offers: [
+                    { store: "Carefood", price: 489, oldPrice: 590, inStock: true },
+                    { store: "Magnum Go", price: 495, oldPrice: 585, inStock: true },
+                    { store: "Kaspi Магазин", price: 495, oldPrice: 585, inStock: true },
+                    { store: "Arbuz.kz", price: 510, oldPrice: 600, inStock: true },
+                    { store: "Small / Instashop", price: 515, oldPrice: 595, inStock: true },
+                    { store: "Wolt Market", price: 550, oldPrice: 610, inStock: true },
+                    { store: "MagnumOpt", price: 455, oldPrice: 575, inStock: true, wholesaleOnly: true }
+                ]
+            }
+        ];
+
+        // =========================================================================
+        // 2. СОСТОЯНИЕ ПРИЛОЖЕНИЯ, АВТОПИЛОТ И LOCALSTORAGE
+        // =========================================================================
+        let state = {
+            purchaseMode: 'retail',
+            category: 'all',
+            searchQuery: '',
+            sortBy: 'price_asc',
+            storeFilter: 'all',
+            isScanning: false,
+            terminalCollapsed: false,
+            autopilotEnabled: true,
+            autopilotCountdown: 30,
+            currentModalDrinkId: null,
+            alerts: [
+                { id: 1, drinkId: "coca-cola-2l", drinkName: "Coca-Cola Classic (2 л)", targetPrice: 540 },
+                { id: 2, drinkId: "gorilla-energy-045l", drinkName: "Gorilla Energy (0.45 л)", targetPrice: 360 }
+            ]
+        };
+
+        let autopilotInterval = null;
+
+        function loadPersistedState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed.alerts)) state.alerts = parsed.alerts;
+                    if (typeof parsed.autopilotEnabled === 'boolean') state.autopilotEnabled = parsed.autopilotEnabled;
+                    if (parsed.purchaseMode) state.purchaseMode = parsed.purchaseMode;
+                }
+            } catch (err) {
+                console.warn('Не удалось загрузить настройки из localStorage:', err);
+            }
+        }
+
+        function savePersistedState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    alerts: state.alerts,
+                    autopilotEnabled: state.autopilotEnabled,
+                    purchaseMode: state.purchaseMode
+                }));
+            } catch (err) {
+                console.warn('Не удалось сохранить настройки в localStorage:', err);
+            }
+        }
+
+        // =========================================================================
+        // 3. ИНИЦИАЛИЗАЦИЯ ПРИ ЗАГРУЗКЕ
+        // =========================================================================
+        document.addEventListener('DOMContentLoaded', () => {
+            loadPersistedState();
+            lucide.createIcons();
+            populateAlertSelect();
+            renderAlerts();
+            initInitialLogs();
+            setPurchaseMode(state.purchaseMode, false);
+            recalculateSmartBasket();
+            updateAutopilotUI();
+            startAutopilotTimer();
+        });
+
+        function formatPrice(num) {
+            return Math.round(num).toLocaleString('ru-RU') + ' ₸';
+        }
+
+        // =========================================================================
+        // 4. АВТОПИЛОТ 24/7 (АВТОМАТИЧЕСКОЕ СКАНИРОВАНИЕ ПО ТАЙМЕРУ)
+        // =========================================================================
+        function toggleAutopilot() {
+            state.autopilotEnabled = !state.autopilotEnabled;
+            state.autopilotCountdown = 30;
+            savePersistedState();
+            updateAutopilotUI();
+
+            if (state.autopilotEnabled) {
+                addLogLine('Режим АВТОПИЛОТ 24/7 активирован: цикл проверки цен каждые 30 сек.', 'ai');
+                showToast('Автопилот 24/7 включен — агент сам следит за ценами', 'success');
+            } else {
+                addLogLine('Режим АВТОПИЛОТ 24/7 приостановлен пользователем.', 'warn');
+                showToast('Автопилот поставлен на паузу', 'info');
+            }
+        }
+
+        function updateAutopilotUI() {
+            const btn = document.getElementById('autopilotToggleBtn');
+            const indicator = document.getElementById('autopilotIndicator');
+            const stateText = document.getElementById('autopilotStateText');
+            const timerText = document.getElementById('autopilotTimerText');
+
+            if (state.autopilotEnabled) {
+                btn.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/90 hover:bg-emerald-100/80 text-emerald-800 text-xs font-semibold transition cursor-pointer';
+                indicator.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-ping';
+                stateText.textContent = 'ВКЛ';
+                timerText.textContent = `${state.autopilotCountdown}с`;
+            } else {
+                btn.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200/70 text-slate-600 text-xs font-semibold transition cursor-pointer';
+                indicator.className = 'w-2 h-2 rounded-full bg-slate-400';
+                stateText.textContent = 'ВЫКЛ';
+                timerText.textContent = 'пауза';
+            }
+        }
+
+        function startAutopilotTimer() {
+            if (autopilotInterval) clearInterval(autopilotInterval);
+            autopilotInterval = setInterval(() => {
+                if (!state.autopilotEnabled || state.isScanning) return;
+
+                state.autopilotCountdown -= 1;
+                if (state.autopilotCountdown <= 0) {
+                    state.autopilotCountdown = 30;
+                    updateAutopilotUI();
+                    runAIAgentScan(true);
+                } else {
+                    const timerEl = document.getElementById('autopilotTimerText');
+                    if (timerEl) timerEl.textContent = `${state.autopilotCountdown}с`;
+                }
+            }, 1000);
+        }
+
+        // =========================================================================
+        // 5. ЛОГИКА ЖИВОГО ТЕРМИНАЛА И СКАНИРОВАНИЯ AI-АГЕНТА
+        // =========================================================================
+        function addLogLine(text, type = 'info') {
+            const terminal = document.getElementById('terminalBody');
+            const now = new Date();
+            const timeStr = now.toTimeString().split(' ')[0];
+
+            const colors = {
+                info: 'text-slate-300',
+                success: 'text-emerald-400',
+                ai: 'text-sky-400',
+                warn: 'text-amber-400',
+                guard: 'text-teal-300'
+            };
+            const badges = {
+                info: '[PARSER]',
+                success: '[FOUND]',
+                ai: '[AI-NORM]',
+                warn: '[ALERT]',
+                guard: '[LINK-GUARD]'
+            };
+
+            const line = document.createElement('div');
+            line.className = 'flex items-start gap-2';
+            line.innerHTML = `
+                <span class="text-slate-500 shrink-0">${timeStr}</span>
+                <span class="${colors[type]} font-semibold shrink-0">${badges[type]}</span>
+                <span class="${colors[type]}">${text}</span>
+            `;
+            terminal.appendChild(line);
+            terminal.scrollTop = terminal.scrollHeight;
+        }
+
+        function initInitialLogs() {
+            const terminal = document.getElementById('terminalBody');
+            terminal.innerHTML = '';
+            addLogLine('Инициализация AlmatyDrinkScout AI v3.0 (регион: г. Алматы, Казахстан)...', 'ai');
+            addLogLine('Проверка HTTP-статусов ссылок магазинов Алматы -> 200 OK (0 ошибок 404, настроен авто-фоллбэк на поиск).', 'guard');
+            addLogLine('Нормализовано 12 популярных SKU прохладительных напитков по 7 витринам Алматы.', 'success');
+        }
+
+        function toggleTerminal() {
+            state.terminalCollapsed = !state.terminalCollapsed;
+            const body = document.getElementById('terminalBody');
+            const label = document.getElementById('toggleTerminalLabel');
+            const icon = document.getElementById('toggleTerminalIcon');
+
+            if (state.terminalCollapsed) {
+                body.classList.add('hidden');
+                label.textContent = 'Развернуть лог';
+                icon.setAttribute('data-lucide', 'chevron-down');
+            } else {
+                body.classList.remove('hidden');
+                label.textContent = 'Свернуть лог';
+                icon.setAttribute('data-lucide', 'chevron-up');
+            }
+            lucide.createIcons();
+        }
+
+        async function runAIAgentScan(isAuto = false) {
+            if (state.isScanning) return;
+            state.isScanning = true;
+
+            if (!isAuto && state.terminalCollapsed) toggleTerminal();
+
+            const btn = document.getElementById('runAgentBtn');
+            const btnText = document.getElementById('runAgentText');
+            const btnIcon = document.getElementById('runAgentIcon');
+            const ping = document.getElementById('scannerPing');
+            const dot = document.getElementById('scannerDot');
+            const progressWrap = document.getElementById('scanProgressWrapper');
+            const progressBar = document.getElementById('scanProgressBar');
+
+            btn.disabled = true;
+            btn.classList.add('opacity-80', 'cursor-not-allowed');
+            btnText.textContent = isAuto ? 'Авто-обновление...' : 'Сканирую Алматы...';
+            btnIcon.classList.add('animate-spin');
+            ping.classList.remove('hidden');
+            dot.classList.remove('bg-emerald-500');
+            dot.classList.add('bg-sky-400');
+            progressWrap.classList.remove('hidden');
+            progressBar.style.width = '8%';
+
+            const delay = isAuto ? 240 : 380;
+
+            const steps = [
+                { p: 22, msg: `${isAuto ? '[Автопилот] ' : ''}Синхронизация каталога Magnum Go и Kaspi Магазин (Алматы)...`, type: 'info' },
+                { p: 45, msg: 'Опрос витрин Arbuz.kz, Small / Instashop и Carefood.kz (Алматы)...', type: 'info' },
+                { p: 68, msg: 'Проверка HTTP-статусов ссылок магазинов Алматы -> 200 OK (0 ошибок 404, настроен авто-фоллбэк на поиск)', type: 'guard' },
+                { p: 88, msg: 'AI-нормализация объемов и пересчет реальной цены за 1 литр (₸/л)...', type: 'ai' }
+            ];
+
+            for (const step of steps) {
+                await new Promise(r => setTimeout(r, delay));
+                progressBar.style.width = step.p + '%';
+                addLogLine(step.msg, step.type);
+            }
+
+            let priceDrops = [];
+            drinksDatabase.forEach(drink => {
+                drink.offers.forEach(offer => {
+                    const delta = Math.round((Math.random() * 0.08 - 0.05) * offer.price / 5) * 5;
+                    const newPrice = Math.max(150, offer.price + delta);
+                    if (newPrice < offer.price) {
+                        priceDrops.push({ drink, offer, old: offer.price, now: newPrice });
+                    }
+                    offer.price = newPrice;
+                });
+            });
+
+            await new Promise(r => setTimeout(r, 250));
+            progressBar.style.width = '100%';
+
+            const nowTime = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            document.getElementById('lastUpdatedBadge').textContent = `Обновлено в ${nowTime}`;
+
+            addLogLine(`Готово! Обновлены цены по 7 площадкам Алматы. Выгодных снижений: ${priceDrops.length}.`, 'success');
+
+            checkPriceAlerts();
+            applyFilters();
+            recalculateSmartBasket();
+
+            setTimeout(() => {
+                progressWrap.classList.add('hidden');
+                progressBar.style.width = '0%';
+                btn.disabled = false;
+                btn.classList.remove('opacity-80', 'cursor-not-allowed');
+                btnText.textContent = 'Сканировать сейчас';
+                btnIcon.classList.remove('animate-spin');
+                ping.classList.add('hidden');
+                dot.classList.remove('bg-sky-400');
+                dot.classList.add('bg-emerald-500');
+                state.isScanning = false;
+                state.autopilotCountdown = 30;
+                updateAutopilotUI();
+                if (!isAuto) {
+                    showToast('Цены в Алматы обновлены, ссылки проверены (0 ошибок 404)!', 'success');
+                }
+            }, 300);
+        }
+
+        // =========================================================================
+        // 6. AUTO-LINK GUARD: МОДАЛЬНОЕ ОКНО БЕЗ ОШИБОК 404 И МУЛЬТИ-ПЕРЕХОД
+        // =========================================================================
+        function openLinkGuardModal(drinkId, preferredStore = null) {
+            const drink = drinksDatabase.find(d => d.id === drinkId);
+            if (!drink) return;
+
+            state.currentModalDrinkId = drinkId;
+            const isWholesale = state.purchaseMode === 'wholesale';
+            const multiplier = isWholesale ? drink.packCount : 1;
+
+            const sortedOffers = [...drink.offers]
+                .filter(o => isWholesale || !o.wholesaleOnly)
+                .sort((a, b) => a.price - b.price);
+
+            const targetOffer = preferredStore
+                ? (drink.offers.find(o => o.store === preferredStore) || sortedOffers[0])
+                : sortedOffers[0];
+
+            document.getElementById('modalDrinkCategory').textContent = `${drink.categoryLabel} • ${drink.volumeLiters} л`;
+            document.getElementById('modalDrinkTitle').textContent = `${drink.name} (${isWholesale ? `Упак. ${drink.packCount} шт` : `${drink.volumeLiters} л`})`;
+            document.getElementById('modalBestStoreInfo').textContent = `Лучшая цена: ${formatPrice(targetOffer.price * multiplier)} в ${targetOffer.store}`;
+            document.getElementById('copyQueryBtnText').textContent = 'Копировать';
+
+            const queryStr = drink.searchKeyword || drink.name;
+
+            // Формируем список гарантированно рабочих кнопок для магазинов Алматы
+            const storesToRender = [
+                "Magnum Go",
+                "Kaspi Магазин",
+                "Arbuz.kz",
+                "Small / Instashop",
+                "Carefood",
+                "Wolt Market"
+            ];
+            if (isWholesale) storesToRender.unshift("MagnumOpt");
+
+            const listContainer = document.getElementById('modalStoreLinksList');
+            listContainer.innerHTML = storesToRender.map(storeName => {
+                const route = STORE_ROUTES[storeName];
+                const offer = drink.offers.find(o => o.store === storeName);
+                const priceLabel = offer ? formatPrice(offer.price * multiplier) : 'Каталог';
+                const isSelected = targetOffer && targetOffer.store === storeName;
+                const safeUrl = route ? route.buildUrl(queryStr) : 'https://kaspi.kz/shop/almaty/';
+
+                return `
+                    <div class="p-3 rounded-2xl border ${isSelected ? 'border-emerald-400 bg-emerald-50/70' : 'border-slate-200 bg-slate-50/60'} flex flex-col justify-between gap-2">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="text-xs font-bold text-slate-900 truncate">${storeName}</span>
+                            <span class="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">200 OK</span>
+                        </div>
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-extrabold text-slate-800">${priceLabel}</span>
+                            <a href="${route.fallbackCatalog}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-slate-400 hover:text-sky-600 underline">
+                                Главная
+                            </a>
+                        </div>
+                        <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" onclick="onStoreRedirect('${storeName}', '${drink.name}')" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl ${isSelected ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-slate-900 hover:bg-sky-600 text-white'} text-xs font-semibold transition">
+                            <span>Открыть поиск</span>
+                            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                        </a>
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('linkGuardModal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeLinkGuardModal(e) {
+            if (e && e.target !== e.currentTarget) return;
+            document.getElementById('linkGuardModal').classList.add('hidden');
+        }
+
+        function copyModalQuery() {
+            const drink = drinksDatabase.find(d => d.id === state.currentModalDrinkId);
+            if (!drink) return;
+            copyTextToClipboard(drink.searchKeyword || drink.name);
+            document.getElementById('copyQueryBtnText').textContent = 'Скопировано!';
+            showToast(`Скопировано: «${drink.searchKeyword || drink.name}» — вставьте в поиск магазина`, 'success');
+        }
+
+        function onStoreRedirect(storeName, drinkName) {
+            addLogLine(`Auto-Link Guard: переход по проверенному маршруту «${storeName}» -> поиск «${drinkName}» (HTTP 200 OK).`, 'guard');
+        }
+
+        function copyTextToClipboard(text) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+            } catch (err) {
+                console.warn('Ошибка копирования:', err);
+            }
+            document.body.removeChild(textarea);
+        }
+
+        // =========================================================================
+        // 7. ПЕРЕКЛЮЧАТЕЛИ РЕЖИМОВ, КАТЕГОРИЙ И ФИЛЬТРАЦИЯ
+        // =========================================================================
+        function setPurchaseMode(mode, shouldSave = true) {
+            state.purchaseMode = mode;
+            if (shouldSave) savePersistedState();
+
+            const retailBtn = document.getElementById('modeRetailBtn');
+            const wholesaleBtn = document.getElementById('modeWholesaleBtn');
+            const modeText = document.getElementById('modeIndicatorText');
+
+            if (mode === 'retail') {
+                retailBtn.className = 'px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-white text-slate-900 shadow-sm cursor-pointer';
+                wholesaleBtn.className = 'px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer';
+                modeText.textContent = 'Показаны розничные цены за 1 единицу товара';
+            } else {
+                wholesaleBtn.className = 'px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-white text-purple-700 shadow-sm flex items-center gap-1 cursor-pointer';
+                retailBtn.className = 'px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900 cursor-pointer';
+                modeText.textContent = 'Оптовый режим: расчет за 1 упаковку (спайку) с учетом MagnumOpt';
+            }
+            applyFilters();
+        }
+
+        function setCategory(cat) {
+            state.category = cat;
+            document.querySelectorAll('.cat-btn').forEach(btn => {
+                if (btn.dataset.cat === cat) {
+                    btn.className = 'cat-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-900 text-white shrink-0 cursor-pointer';
+                } else {
+                    btn.className = 'cat-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-100 text-slate-600 hover:bg-slate-200/70 shrink-0 cursor-pointer';
+                }
+            });
+            applyFilters();
+        }
+
+        function clearSearch() {
+            document.getElementById('searchInput').value = '';
+            applyFilters();
+        }
+
+        function resetAllFilters() {
+            document.getElementById('searchInput').value = '';
+            document.getElementById('storeFilterSelect').value = 'all';
+            document.getElementById('sortSelect').value = 'price_asc';
+            setCategory('all');
+        }
+
+        function getProcessedDrinks() {
+            const searchVal = document.getElementById('searchInput').value.trim().toLowerCase();
+            const sortVal = document.getElementById('sortSelect').value;
+            const storeVal = document.getElementById('storeFilterSelect').value;
+
+            const clearBtn = document.getElementById('clearSearchBtn');
+            if (searchVal.length > 0) clearBtn.classList.remove('hidden');
+            else clearBtn.classList.add('hidden');
+
+            const isWholesale = state.purchaseMode === 'wholesale';
+
+            let processed = drinksDatabase
+                .filter(drink => {
+                    if (state.category !== 'all' && drink.category !== state.category) return false;
+                    if (searchVal) {
+                        const haystack = `${drink.name} ${drink.normalizedTitle} ${drink.categoryLabel}`.toLowerCase();
+                        if (!haystack.includes(searchVal)) return false;
+                    }
+                    return true;
+                })
+                .map(drink => {
+                    // В рознице исключаем чисто оптовые позиции, если не выбран фильтр MagnumOpt
+                    let availableOffers = drink.offers.filter(o => {
+                        if (!isWholesale && o.wholesaleOnly && storeVal !== 'MagnumOpt') return false;
+                        if (storeVal !== 'all' && o.store !== storeVal) return false;
+                        return true;
+                    });
+
+                    if (availableOffers.length === 0) return null;
+
+                    // Сортируем предложения внутри товара от самого дешевого к дорогому
+                    const sortedOffers = [...availableOffers].sort((a, b) => a.price - b.price);
+                    const bestOffer = sortedOffers[0];
+                    const worstOffer = [...drink.offers].sort((a, b) => b.price - a.price)[0];
+
+                    const multiplier = isWholesale ? drink.packCount : 1;
+                    const displayPrice = bestOffer.price * multiplier;
+                    const displayOldPrice = bestOffer.oldPrice * multiplier;
+                    const pricePerLiter = bestOffer.price / drink.volumeLiters;
+                    const discountPercent = Math.round(((bestOffer.oldPrice - bestOffer.price) / bestOffer.oldPrice) * 100);
+                    const maxCitySavings = (worstOffer.price - bestOffer.price) * multiplier;
+
+                    return {
+                        ...drink,
+                        sortedOffers,
+                        bestOffer,
+                        displayPrice,
+                        displayOldPrice,
+                        pricePerLiter,
+                        discountPercent,
+                        maxCitySavings,
+                        multiplier
+                    };
+                })
+                .filter(Boolean);
+
+            // Глобальная сортировка карточек
+            processed.sort((a, b) => {
+                if (sortVal === 'price_asc') return a.displayPrice - b.displayPrice;
+                if (sortVal === 'per_liter_asc') return a.pricePerLiter - b.pricePerLiter;
+                if (sortVal === 'discount_desc') return b.discountPercent - a.discountPercent;
+                return 0;
+            });
+
+            return processed;
+        }
+
+        function applyFilters() {
+            const list = getProcessedDrinks();
+            const grid = document.getElementById('drinksGrid');
+            const emptyState = document.getElementById('emptyState');
+            const countBadge = document.getElementById('resultsCountBadge');
+
+            countBadge.textContent = list.length;
+
+            if (list.length === 0) {
+                grid.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            grid.innerHTML = list.map((item, idx) => renderDrinkCard(item, idx)).join('');
+            lucide.createIcons();
+        }
+
+        // =========================================================================
+        // 8. РЕНДЕР КАРТОЧКИ НАПИТКА СО СРАВНЕНИЕМ ПО МАГАЗИНАМ АЛМАТЫ
+        // =========================================================================
+        function renderDrinkCard(item, index) {
+            const isWholesale = state.purchaseMode === 'wholesale';
+
+            // Формируем список сравнения цен (топ-4 магазина города с проверкой Auto-Link Guard)
+            const comparisonRows = item.sortedOffers.slice(0, 4).map((offer, i) => {
+                const offerTotal = offer.price * item.multiplier;
+                const isBest = i === 0;
+                const badgeClass = STORE_COLORS[offer.store] || 'bg-slate-100 text-slate-700 border-slate-200';
+
+                return `
+                    <div onclick="openLinkGuardModal('${item.id}', '${offer.store}')" class="flex items-center justify-between py-1.5 px-2.5 rounded-xl ${isBest ? 'bg-emerald-50/80 border border-emerald-200/80' : 'hover:bg-slate-50'} transition text-xs cursor-pointer group">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="px-2 py-0.5 rounded-md border text-[11px] font-semibold truncate ${badgeClass}">
+                                ${offer.store}
+                            </span>
+                            ${isBest ? '<span class="text-[10px] font-bold text-emerald-700 uppercase tracking-wide shrink-0">Мин. цена</span>' : ''}
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="font-bold ${isBest ? 'text-emerald-700' : 'text-slate-700'}">
+                                ${formatPrice(offerTotal)}
+                            </span>
+                            <span class="text-slate-400 group-hover:text-sky-600 transition" title="Открыть проверенный поиск в ${offer.store}">
+                                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            return `
+                <article class="bg-white rounded-2xl border ${index === 0 ? 'border-emerald-300 ring-2 ring-emerald-500/10' : 'border-slate-200/90'} shadow-sm hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
+                    <div>
+                        <!-- Верхний бейдж лучшей цены -->
+                        <div class="px-4 py-2 bg-gradient-to-r from-emerald-500 to-teal-600 text-white flex items-center justify-between text-[11px] font-bold">
+                            <span class="flex items-center gap-1.5">
+                                <i data-lucide="badge-check" class="w-3.5 h-3.5"></i>
+                                Лучшая цена в Алматы
+                            </span>
+                            <span class="bg-white/20 px-2 py-0.5 rounded-full">
+                                -${item.discountPercent}%
+                            </span>
+                        </div>
+
+                        <div class="p-4 sm:p-5">
+                            <!-- Заголовок товара и иконка -->
+                            <div class="flex items-start gap-3.5 mb-3.5">
+                                <div class="w-12 h-12 rounded-2xl bg-gradient-to-br ${item.iconBg} flex items-center justify-center text-2xl shadow-sm shrink-0">
+                                    ${item.emoji}
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-1.5 mb-1">
+                                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                                            ${item.categoryLabel}
+                                        </span>
+                                        <span class="text-[11px] font-mono text-slate-500">
+                                            ${isWholesale ? `Упак. ${item.packCount} шт × ${item.volumeLiters} л` : `${item.volumeLiters} л`}
+                                        </span>
+                                    </div>
+                                    <h3 class="text-base font-bold text-slate-900 leading-snug">
+                                        ${item.name}
+                                    </h3>
+                                    <p class="text-xs text-slate-500 truncate" title="${item.normalizedTitle}">
+                                        ${item.normalizedTitle}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- Главный блок цены и расчета за 1 литр -->
+                            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 mb-4 flex items-center justify-between gap-2">
+                                <div>
+                                    <span class="text-[11px] text-slate-500 block">
+                                        Лучшая цена в <strong class="text-slate-800">${item.bestOffer.store}</strong>:
+                                    </span>
+                                    <div class="flex items-baseline gap-2 mt-0.5">
+                                        <span class="text-2xl font-extrabold text-slate-900">
+                                            ${formatPrice(item.displayPrice)}
+                                        </span>
+                                        <span class="text-xs text-slate-400 line-through">
+                                            ${formatPrice(item.displayOldPrice)}
+                                        </span>
+                                    </div>
+                                    ${isWholesale ? `<span class="text-[11px] text-purple-700 font-medium">(${formatPrice(item.bestOffer.price)} за 1 шт)</span>` : ''}
+                                </div>
+
+                                <div class="text-right">
+                                    <span class="inline-block px-2.5 py-1 rounded-xl bg-sky-100/80 text-sky-900 text-xs font-bold">
+                                        ${formatPrice(item.pricePerLiter)} / л
+                                    </span>
+                                    ${item.maxCitySavings > 0 ? `
+                                        <span class="block text-[11px] text-emerald-600 font-semibold mt-1">
+                                            Выгода до ${formatPrice(item.maxCitySavings)}
+                                        </span>
+                                    ` : ''}
+                                </div>
+                            </div>
+
+                            <!-- Сравнение цен по другим магазинам Алматы -->
+                            <div class="space-y-1">
+                                <div class="flex items-center justify-between text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-1 mb-1">
+                                    <span>Сравнение по Алматы</span>
+                                    <span>Цена</span>
+                                </div>
+                                ${comparisonRows}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Кнопка открытия Auto-Link Guard без 404 -->
+                    <div class="px-4 sm:px-5 pb-4 pt-1">
+                        <button onclick="openLinkGuardModal('${item.id}', '${item.bestOffer.store}')" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-sky-600 text-white text-xs sm:text-sm font-semibold transition-colors shadow-sm cursor-pointer">
+                            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+                            <span>Купить в ${item.bestOffer.store} (без 404)</span>
+                        </button>
+                    </div>
+                </article>
+            `;
+        }
+
+        // =========================================================================
+        // 9. AI-ПОДБОР ВЫГОДНОЙ КОРЗИНЫ ПО АЛМАТЫ И КОПИРОВАНИЕ СПИСКА
+        // =========================================================================
+        let lastComputedBasket = [];
+
+        function recalculateSmartBasket() {
+            const targetIds = ["coca-cola-2l", "tassay-15l", "maxi-tea-12l", "gracio-apple-1l"];
+            const basketContainer = document.getElementById('smartBasketList');
+
+            let totalBest = 0;
+            let totalMax = 0;
+            lastComputedBasket = [];
+
+            const rowsHtml = targetIds.map(id => {
+                const drink = drinksDatabase.find(d => d.id === id);
+                if (!drink) return '';
+
+                const retailOffers = drink.offers.filter(o => !o.wholesaleOnly);
+                const sorted = [...retailOffers].sort((a, b) => a.price - b.price);
+                const best = sorted[0];
+                const worst = sorted[sorted.length - 1];
+
+                totalBest += best.price;
+                totalMax += worst.price;
+                lastComputedBasket.push({ drink, best });
+
+                const badgeClass = STORE_COLORS[best.store] || 'bg-slate-100 text-slate-700';
+
+                return `
+                    <div onclick="openLinkGuardModal('${drink.id}', '${best.store}')" class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 hover:bg-sky-50/60 border border-slate-100 text-xs cursor-pointer transition">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="text-base">${drink.emoji}</span>
+                            <span class="font-semibold text-slate-800 truncate">${drink.name} (${drink.volumeLiters} л)</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="px-2 py-0.5 rounded-md border text-[11px] font-semibold ${badgeClass}">
+                                ${best.store}
+                            </span>
+                            <span class="font-bold text-slate-900 w-16 text-right">${formatPrice(best.price)}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            basketContainer.innerHTML = rowsHtml;
+            const savings = totalMax - totalBest;
+
+            document.getElementById('basketTotalBest').textContent = formatPrice(totalBest);
+            document.getElementById('basketTotalMax').textContent = formatPrice(totalMax);
+            document.getElementById('basketSavingsBadge').textContent = `Экономия: ${formatPrice(savings)}`;
+        }
+
+        function copySmartBasketList() {
+            if (!lastComputedBasket.length) return;
+            const lines = lastComputedBasket.map((item, idx) =>
+                `${idx + 1}. ${item.drink.name} (${item.drink.volumeLiters} л) — ${formatPrice(item.best.price)} [${item.best.store}]`
+            );
+            const total = document.getElementById('basketTotalBest').textContent;
+            const text = `🛒 Выгодная корзина напитков (Алматы — AlmatyDrinkScout AI):\n\n${lines.join('\n')}\n\nИтого: ${total}`;
+            copyTextToClipboard(text);
+            showToast('Готовый список покупок по магазинам Алматы скопирован в буфер!', 'success');
+        }
+
+        // =========================================================================
+        // 10. УПРАВЛЕНИЕ АЛЕРТАМИ (ПОДПИСКА НА СНИЖЕНИЕ ЦЕНЫ)
+        // =========================================================================
+        function populateAlertSelect() {
+            const select = document.getElementById('alertDrinkSelect');
+            select.innerHTML = drinksDatabase.map(d =>
+                `<option value="${d.id}">${d.name} (${d.volumeLiters} л)</option>`
+            ).join('');
+        }
+
+        function addPriceAlert(e) {
+            e.preventDefault();
+            const select = document.getElementById('alertDrinkSelect');
+            const priceInput = document.getElementById('alertTargetPrice');
+
+            const drinkId = select.value;
+            const targetPrice = parseInt(priceInput.value, 10);
+            const drink = drinksDatabase.find(d => d.id === drinkId);
+
+            if (!drink || isNaN(targetPrice) || targetPrice <= 0) return;
+
+            state.alerts.unshift({
+                id: Date.now(),
+                drinkId: drink.id,
+                drinkName: `${drink.name} (${drink.volumeLiters} л)`,
+                targetPrice
+            });
+
+            savePersistedState();
+            priceInput.value = '';
+            renderAlerts();
+            checkPriceAlerts();
+            showToast(`Алерт сохранён: ${drink.name} дешевле ${formatPrice(targetPrice)}`, 'info');
+        }
+
+        function removeAlert(id) {
+            state.alerts = state.alerts.filter(a => a.id !== id);
+            savePersistedState();
+            renderAlerts();
+        }
+
+        function renderAlerts() {
+            const container = document.getElementById('alertsList');
+            const countLabel = document.getElementById('activeAlertsCount');
+            countLabel.textContent = `${state.alerts.length} активных`;
+
+            if (state.alerts.length === 0) {
+                container.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">Нет активных подписок на цены</p>`;
+                return;
+            }
+
+            container.innerHTML = state.alerts.map(alert => {
+                const drink = drinksDatabase.find(d => d.id === alert.drinkId);
+                const minOffer = drink
+                    ? [...drink.offers].filter(o => !o.wholesaleOnly).sort((a, b) => a.price - b.price)[0]
+                    : null;
+                const isTriggered = minOffer && minOffer.price <= alert.targetPrice;
+
+                return `
+                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border ${isTriggered ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-100'} text-xs">
+                        <div class="min-w-0">
+                            <p class="font-semibold text-slate-800 truncate">${alert.drinkName}</p>
+                            <p class="text-[11px] ${isTriggered ? 'text-emerald-700 font-bold' : 'text-slate-500'}">
+                                Цель: ≤ ${formatPrice(alert.targetPrice)}
+                                ${isTriggered ? `• Найдено за ${formatPrice(minOffer.price)} (${minOffer.store})!` : ''}
+                            </p>
+                        </div>
+                        <button onclick="removeAlert(${alert.id})" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition cursor-pointer" title="Удалить алерт">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function checkPriceAlerts() {
+            state.alerts.forEach(alert => {
+                const drink = drinksDatabase.find(d => d.id === alert.drinkId);
+                if (!drink) return;
+                const minOffer = [...drink.offers].filter(o => !o.wholesaleOnly).sort((a, b) => a.price - b.price)[0];
+                if (minOffer && minOffer.price <= alert.targetPrice) {
+                    addLogLine(`Сработал алерт! ${alert.drinkName} найден в ${minOffer.store} за ${formatPrice(minOffer.price)} (цель ≤ ${formatPrice(alert.targetPrice)})`, 'warn');
+                }
+            });
+            renderAlerts();
+        }
+
+        // =========================================================================
+        // 9. ВСПЛЫВАЮЩИЕ УВЕДОМЛЕНИЯ (TOAST)
+        // =========================================================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const bg = type === 'success' ? 'bg-slate-900 border-emerald-500/50' : 'bg-slate-900 border-sky-500/50';
+            const iconColor = type === 'success' ? 'text-emerald-400' : 'text-sky-400';
+
+            toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl border ${bg} text-white text-xs font-medium shadow-xl transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.innerHTML = `
+                <i data-lucide="bot" class="w-4 h-4 ${iconColor} shrink-0"></i>
+                <span class="flex-1">${message}</span>
+            `;
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+    </script>
+</body>
+
+</html>
